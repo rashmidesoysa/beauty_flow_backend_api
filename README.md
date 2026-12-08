@@ -61,7 +61,7 @@ php artisan schedule:work             # or cron: * * * * * php artisan schedule:
 # one-time: CREATE DATABASE BEAUTYFLOW_TEST  (tests refuse to run on a non *_TEST database)
 php artisan test
 ```
-101 tests / 424 assertions: unit (order state machine, inventory, alerts, reports), feature (auth & RBAC, catalogue,
+102 tests / 467 assertions: unit (order state machine, inventory, alerts, reports), feature (auth & RBAC, catalogue,
 shop, GRN & inventory, order processing, wishlist/reviews/reports) and a full end-to-end business-flow integration test.
 
 ## API overview
@@ -71,3 +71,5 @@ shop, GRN & inventory, order processing, wishlist/reviews/reports) and a full en
 - `POST /api/customer/register|login`, `/api/customer/*` (profile, change-password, orders, cancel, wishlist, reviews)
 
 Run `php artisan route:list --path=api` for the full list (88 routes).
+
+Architecture, sequence, state, data-model and component diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

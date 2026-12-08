@@ -65,7 +65,7 @@ class ReportService
         $orders = Order::query()
             ->whereIn('status', OrderStatus::revenueStatuses())
             ->whereBetween('created_at', [$from, $to])
-            ->with('items:id,order_id,quantity,unit_cost,line_total')
+            ->with('items:id,order_id,quantity,unit_cost,cost_total,line_total')
             ->get(['id', 'total', 'subtotal', 'shipping_fee', 'created_at']);
 
         $buckets = [];
@@ -81,7 +81,7 @@ class ReportService
             if (! isset($buckets[$key])) {
                 continue;
             }
-            $cost = $order->items->sum(fn ($l) => (float) $l->unit_cost * $l->quantity);
+            $cost = $order->items->sum(fn ($l) => $l->cost_total !== null ? (float) $l->cost_total : (float) $l->unit_cost * $l->quantity);
             $buckets[$key]['orders']++;
             $buckets[$key]['items_sold'] += $order->items->sum('quantity');
             $buckets[$key]['revenue'] += (float) $order->subtotal;

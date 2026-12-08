@@ -142,7 +142,7 @@ class InventoryService
                 }
 
                 $item->save();
-                $line->update(['unit_cost' => round($costTotal / max(1, $line->quantity), 2)]);
+                $line->update(['unit_cost' => round($costTotal / max(1, $line->quantity), 2), 'cost_total' => round($costTotal, 2)]);
             }
         });
     }
