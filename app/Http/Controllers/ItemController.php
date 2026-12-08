@@ -2,298 +2,128 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Item;
-use App\Models\Supplier;
-use App\Models\Brand;
-use App\Models\Category;
-use App\Models\SubCategory;
+use App\Exceptions\BusinessRuleException;
+use App\Http\Concerns\HandlesImageUpload;
+use App\Http\Presenters\ItemPresenter;
 use App\Http\Requests\ItemCreateRequest;
 use App\Http\Requests\ItemUpdateRequest;
+use App\Models\Item;
+use App\Models\OrderItem;
+use App\Services\AlertService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class ItemController extends Controller
 {
+    use HandlesImageUpload;
+
+    private const RELATIONS = ['supplier', 'brand', 'category', 'subCategory', 'createdBy:id,name'];
+
     public function index()
     {
-        $items = Item::with(['supplier', 'brand', 'category', 'subCategory', 'createdBy'])
-            ->orderBy('id', 'desc')
-            ->get();
+        $items = Item::with(self::RELATIONS)->orderByDesc('id')->get()->map(fn ($i) => ItemPresenter::admin($i));
 
-        $items = $items->map(function ($item) {
-            return [
-                'id' => $item->id,
-                'item_code' => $item->item_code,
-                'item_name' => $item->item_name,
-                'description' => $item->description,
-                'serial_number' => $item->serial_number,
-                'batch_number' => $item->batch_number,
-                'barcode' => $item->barcode,
-                'supplier_id' => $item->supplier_id,
-                'supplier_name' => $item->supplier?->fname . ' ' . $item->supplier?->lname,
-                'brand_id' => $item->brand_id,
-                'brand_name' => $item->brand?->name,
-                'category_id' => $item->category_id,
-                'category_name' => $item->category?->name,
-                'sub_category_id' => $item->sub_category_id,
-                'sub_category_name' => $item->subCategory?->name,
-                'cost_price' => $item->cost_price,
-                'list_price' => $item->list_price,
-                'avg_price' => $item->avg_price,
-                'unit_pack' => $item->unit_pack,
-                'unit_of_measure' => $item->unit_of_measure,
-                'group_code' => $item->group_code,
-                'type_code' => $item->type_code,
-                'price_level' => $item->price_level,
-                'status' => $item->status,
-                'is_active' => $item->status,
-                'image_url' => $item->image_url,
-                'created_by' => $item->created_by,
-                'created_by_name' => $item->createdBy?->name,
-                'created_at' => $item->created_at,
-                'updated_at' => $item->updated_at,
-            ];
-        });
-
-        return response()->json([
-            'success' => true,
-            'data' => $items
-        ]);
+        return response()->json(['success' => true, 'data' => $items]);
     }
 
     public function show($id)
     {
-        $item = Item::with(['supplier', 'brand', 'category', 'subCategory', 'createdBy', 'updatedBy'])
-            ->findOrFail($id);
-
-        return response()->json([
-            'id' => $item->id,
-            'item_code' => $item->item_code,
-            'item_name' => $item->item_name,
-            'description' => $item->description,
-            'serial_number' => $item->serial_number,
-            'batch_number' => $item->batch_number,
-            'barcode' => $item->barcode,
-            'supplier_id' => $item->supplier_id,
-            'supplier_name' => $item->supplier?->fname . ' ' . $item->supplier?->lname,
-            'brand_id' => $item->brand_id,
-            'brand_name' => $item->brand?->name,
-            'category_id' => $item->category_id,
-            'category_name' => $item->category?->name,
-            'sub_category_id' => $item->sub_category_id,
-            'sub_category_name' => $item->subCategory?->name,
-            'cost_price' => $item->cost_price,
-            'list_price' => $item->list_price,
-            'avg_price' => $item->avg_price,
-            'unit_pack' => $item->unit_pack,
-            'unit_of_measure' => $item->unit_of_measure,
-            'group_code' => $item->group_code,
-            'type_code' => $item->type_code,
-            'price_level' => $item->price_level,
-            'status' => $item->status,
-            'is_active' => $item->status,
-            'image_url' => $item->image_url,
-            'created_by' => $item->created_by,
-            'created_by_name' => $item->createdBy?->name,
-            'created_at' => $item->created_at,
-            'updated_at' => $item->updated_at,
-        ]);
+        return response()->json(ItemPresenter::admin(Item::with(self::RELATIONS)->findOrFail($id)));
     }
 
     public function create(ItemCreateRequest $request)
     {
-        try {
-            DB::beginTransaction();
+        $item = DB::transaction(fn () => Item::create($this->attributes($request) + [
+            'item_code' => $this->generateItemCode(),
+            'status' => true,
+            'stock_qty' => 0,
+            'image_url' => $this->resolveImage($request, 'ItemImages'),
+            'created_by' => $request->user()->id,
+        ]));
 
-            $imagePath = null;
-            if ($request->hasFile('image')) {
-                $imagePath = $request->file('image')->store('ItemImages', 'public');
-            }
-
-            $item = Item::create([
-                'item_code' => $this->generateItemCode(),
-                'item_name' => $request->item_name,
-                'description' => $request->description,
-                'serial_number' => $request->serial_number,
-                'batch_number' => $request->batch_number,
-                'barcode' => $request->barcode,
-                'supplier_id' => $request->supplier_id,
-                'brand_id' => $request->brand_id,
-                'category_id' => $request->category_id,
-                'sub_category_id' => $request->sub_category_id,
-                'cost_price' => $request->cost_price ?? 0,
-                'list_price' => $request->list_price ?? 0,
-                'avg_price' => $request->avg_price ?? 0,
-                'unit_pack' => $request->unit_pack,
-                'unit_of_measure' => $request->unit_of_measure,
-                'group_code' => $request->group_code,
-                'type_code' => $request->type_code,
-                'price_level' => $request->price_level,
-                'status' => true,
-                'image_url' => $imagePath,
-                'created_by' => auth()->id(),
-            ]);
-
-            DB::commit();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Item created successfully',
-                'data' => $item
-            ], 201);
-        } catch (\Throwable $th) {
-            DB::rollBack();
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Item creation failed',
-                'error' => $th->getMessage()
-            ], 500);
-        }
+        return response()->json(['success' => true, 'message' => 'Item created successfully', 'data' => ItemPresenter::admin($item->load(self::RELATIONS))], 201);
     }
 
-    public function update(ItemUpdateRequest $request, $id)
+    public function update(ItemUpdateRequest $request, $id, AlertService $alerts)
     {
-        try {
-            DB::beginTransaction();
+        $item = Item::findOrFail($id);
+        $item->update($this->attributes($request) + [
+            'image_url' => $this->resolveImage($request, 'ItemImages', $item->image_url),
+            'updated_by' => $request->user()->id,
+        ]);
 
-            $item = Item::findOrFail($id);
+        // Reorder level may have changed.
+        $alerts->checkStockLevels([$item->fresh()]);
 
-            $imagePath = $item->image_url;
-            if ($request->hasFile('image')) {
-                if ($imagePath && Storage::disk('public')->exists($imagePath)) {
-                    Storage::disk('public')->delete($imagePath);
-                }
-                $imagePath = $request->file('image')->store('ItemImages', 'public');
-            } else {
-                $imagePath = null;
-            }
-
-            $item->update([
-                'item_name' => $request->item_name,
-                'description' => $request->description,
-                'serial_number' => $request->serial_number,
-                'batch_number' => $request->batch_number,
-                'barcode' => $request->barcode,
-                'supplier_id' => $request->supplier_id,
-                'brand_id' => $request->brand_id,
-                'category_id' => $request->category_id,
-                'sub_category_id' => $request->sub_category_id,
-                'cost_price' => $request->cost_price ?? 0,
-                'list_price' => $request->list_price ?? 0,
-                'avg_price' => $request->avg_price ?? 0,
-                'unit_pack' => $request->unit_pack,
-                'unit_of_measure' => $request->unit_of_measure,
-                'group_code' => $request->group_code,
-                'type_code' => $request->type_code,
-                'price_level' => $request->price_level,
-                'image_url' => $imagePath,
-                'updated_by' => auth()->id(),
-            ]);
-
-            DB::commit();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Item updated successfully',
-                'data' => $item
-            ]);
-        } catch (\Throwable $th) {
-            DB::rollBack();
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Item update failed',
-                'error' => $th->getMessage()
-            ], 500);
-        }
+        return response()->json(['success' => true, 'message' => 'Item updated successfully', 'data' => ItemPresenter::admin($item->load(self::RELATIONS))]);
     }
 
-    public function updateStatus($id)
+    public function updateStatus(Request $request, $id)
     {
-        try {
-            DB::beginTransaction();
+        $item = Item::findOrFail($id);
+        $item->update(['status' => ! $item->status, 'updated_by' => $request->user()->id]);
 
-            $item = Item::findOrFail($id);
-            $newStatus = !$item->status;
-
-            $item->update([
-                'status' => $newStatus,
-                'updated_by' => auth()->id(),
-            ]);
-
-            DB::commit();
-
-            return response()->json([
-                'success' => true,
-                'message' => $newStatus ? 'Item activated successfully' : 'Item deactivated successfully',
-                'data' => [
-                    'id' => $item->id,
-                    'status' => $item->status,
-                    'is_active' => $item->status
-                ]
-            ]);
-        } catch (\Throwable $th) {
-            DB::rollBack();
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Status update failed',
-                'error' => $th->getMessage()
-            ], 500);
-        }
+        return response()->json([
+            'success' => true,
+            'message' => $item->status ? 'Item activated successfully' : 'Item deactivated successfully',
+            'data' => ['id' => $item->id, 'status' => $item->status, 'is_active' => $item->status],
+        ]);
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
-        try {
-            DB::beginTransaction();
+        $item = Item::findOrFail($id);
 
-            $item = Item::findOrFail($id);
+        if ($item->stock_qty > 0) {
+            throw new BusinessRuleException("{$item->item_name} still has {$item->stock_qty} units in stock. Adjust stock to zero or deactivate the item instead.", 409);
+        }
+        $openOrders = OrderItem::where('item_id', $item->id)->whereHas('order', fn ($q) => $q->whereIn('status', ['pending', 'confirmed', 'processing', 'shipped']))->exists();
+        if ($openOrders) {
+            throw new BusinessRuleException("{$item->item_name} is part of open orders and cannot be deleted. Deactivate it instead.", 409);
+        }
 
-            $item->update([
-                'deleted_by' => auth()->id(),
-            ]);
-
+        DB::transaction(function () use ($item, $request) {
+            $item->update(['deleted_by' => $request->user()->id]);
             $item->delete();
+        });
 
-            DB::commit();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Item deleted successfully'
-            ]);
-        } catch (\Throwable $th) {
-            DB::rollBack();
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Item deletion failed',
-                'error' => $th->getMessage()
-            ], 500);
-        }
+        return response()->json(['success' => true, 'message' => 'Item deleted successfully']);
     }
 
-    private function generateItemCode()
+    private function attributes(Request $request): array
     {
-        $latest = Item::withTrashed()
-            ->orderBy('id', 'desc')
-            ->first();
+        return [
+            'item_name' => $request->item_name,
+            'description' => $request->description,
+            'serial_number' => $request->serial_number,
+            'batch_number' => $request->batch_number,
+            'barcode' => $request->barcode,
+            'supplier_id' => $request->supplier_id ?: null,
+            'brand_id' => $request->brand_id ?: null,
+            'category_id' => $request->category_id,
+            'sub_category_id' => $request->sub_category_id ?: null,
+            'cost_price' => $request->cost_price ?? 0,
+            'list_price' => $request->list_price ?? 0,
+            'avg_price' => $request->avg_price ?? ($request->cost_price ?? 0),
+            'unit_pack' => $request->unit_pack,
+            'unit_of_measure' => $request->unit_of_measure,
+            'group_code' => $request->group_code,
+            'type_code' => $request->type_code,
+            'price_level' => $request->price_level,
+            'reorder_level' => $request->input('reorder_level', config('beautyflow.default_reorder_level')),
+            'track_expiry' => $request->has('track_expiry') ? $request->boolean('track_expiry') : true,
+        ];
+    }
 
-        if (!$latest) {
-            return 'ITEM00001';
-        }
+    private function generateItemCode(): string
+    {
+        $latest = Item::withTrashed()->lockForUpdate()->orderByDesc('id')->value('item_code');
+        $next = $latest ? ((int) substr($latest, 4)) + 1 : 1;
 
-        $number = (int) substr($latest->item_code, 4);
-        $nextNumber = $number + 1;
+        do {
+            $code = 'ITEM'.str_pad((string) $next++, 5, '0', STR_PAD_LEFT);
+        } while (Item::withTrashed()->where('item_code', $code)->exists());
 
-        $newCode = 'ITEM' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
-
-        while (Item::withTrashed()->where('item_code', $newCode)->exists()) {
-            $nextNumber++;
-            $newCode = 'ITEM' . str_pad($nextNumber, 5, '0', STR_PAD_LEFT);
-        }
-
-        return $newCode;
+        return $code;
     }
 }

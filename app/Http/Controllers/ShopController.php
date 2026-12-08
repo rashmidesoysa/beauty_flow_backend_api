@@ -2,161 +2,160 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Item;
+use App\Http\Presenters\ItemPresenter;
+use App\Models\Brand;
 use App\Models\Category;
+use App\Models\Item;
+use App\Models\Review;
+use App\Services\InventoryService;
+use App\Services\OrderService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
+/** Public, read-only catalogue API for the customer portal. Never exposes cost or supplier data. */
 class ShopController extends Controller
 {
+    public function __construct(private readonly InventoryService $inventory) {}
+
     public function getItems(Request $request)
     {
-        $query = Item::with(['category', 'brand', 'supplier'])
-            ->where('status', true)
-            ->whereNull('deleted_at');
+        $filters = $request->validate([
+            'search' => 'nullable|string|max:100',
+            'category' => 'nullable',
+            'sub_category' => 'nullable|integer',
+            'brand' => 'nullable',
+            'min_price' => 'nullable|numeric|min:0',
+            'max_price' => 'nullable|numeric|min:0',
+            'in_stock' => 'nullable|boolean',
+            'sort' => 'nullable|in:newest,oldest,price_low,price_high,name,rating',
+            'per_page' => 'nullable|integer|min:1|max:60',
+            'page' => 'nullable|integer|min:1',
+        ]);
 
-        // Search by name or description
-        if ($request->has('search') && $request->search != '') {
-            $search = $request->search;
-            $query->where(function ($q) use ($search) {
-                $q->where('item_name', 'LIKE', "%{$search}%")
-                    ->orWhere('description', 'LIKE', "%{$search}%");
-            });
+        $query = Item::query()
+            ->active()
+            ->with(['category:id,name', 'brand:id,name', 'subCategory:id,name'])
+            ->withAvg('approvedReviews as rating', 'rating')
+            ->withCount('approvedReviews as review_count');
+
+        if (! empty($filters['search'])) {
+            $term = '%'.str_replace(['%', '_'], ['[%]', '[_]'], $filters['search']).'%';
+            $query->where(fn ($q) => $q->where('item_name', 'like', $term)->orWhere('description', 'like', $term));
+        }
+        if (! empty($filters['category']) && $filters['category'] !== 'all') {
+            $query->where('category_id', (int) $filters['category']);
+        }
+        if (! empty($filters['sub_category'])) {
+            $query->where('sub_category_id', (int) $filters['sub_category']);
+        }
+        if (! empty($filters['brand'])) {
+            $brands = array_filter(array_map('intval', explode(',', (string) $filters['brand'])));
+            $query->whereIn('brand_id', $brands);
+        }
+        if (isset($filters['min_price'])) {
+            $query->where('list_price', '>=', $filters['min_price']);
+        }
+        if (isset($filters['max_price'])) {
+            $query->where('list_price', '<=', $filters['max_price']);
+        }
+        if ($request->boolean('in_stock')) {
+            $query->whereHas('batches', fn ($q) => $q->sellable());
         }
 
-        // Filter by category
-        if ($request->has('category') && $request->category != '' && $request->category != 'all') {
-            $query->where('category_id', $request->category);
-        }
+        match ($filters['sort'] ?? 'newest') {
+            'price_low' => $query->orderBy('list_price'),
+            'price_high' => $query->orderByDesc('list_price'),
+            'oldest' => $query->orderBy('created_at'),
+            'name' => $query->orderBy('item_name'),
+            'rating' => $query->orderByDesc('rating'),
+            default => $query->orderByDesc('created_at'),
+        };
+        $query->orderByDesc('id');
 
-        // Filter by brand
-        if ($request->has('brand') && $request->brand != '') {
-            $query->where('brand_id', $request->brand);
-        }
-
-        // Sorting
-        if ($request->has('sort')) {
-            switch ($request->sort) {
-                case 'price_low':
-                    $query->orderBy('list_price', 'asc');
-                    break;
-                case 'price_high':
-                    $query->orderBy('list_price', 'desc');
-                    break;
-                case 'oldest':
-                    $query->orderBy('created_at', 'asc');
-                    break;
-                case 'newest':
-                    $query->orderBy('created_at', 'desc');
-                    break;
-                default:
-                    $query->orderBy('created_at', 'desc');
-                    break;
-            }
-        } else {
-            $query->orderBy('created_at', 'desc');
-        }
-
-        $items = $query->get();
-
-        // Transform the data
-        $transformedItems = $items->map(function ($item) {
-            return [
-                'id' => $item->id,
-                'item_code' => $item->item_code,
-                'item_name' => $item->item_name,
-                'description' => $item->description,
-                'serial_number' => $item->serial_number,
-                'batch_number' => $item->batch_number,
-                'barcode' => $item->barcode,
-                'supplier_id' => $item->supplier_id,
-                'supplier_name' => $item->supplier ? $item->supplier->fname . ' ' . $item->supplier->lname : null,
-                'brand_id' => $item->brand_id,
-                'brand_name' => $item->brand?->name,
-                'category_id' => $item->category_id,
-                'category_name' => $item->category?->name,
-                'sub_category_id' => $item->sub_category_id,
-                'sub_category_name' => $item->subCategory?->name,
-                'cost_price' => $item->cost_price,
-                'list_price' => $item->list_price,
-                'avg_price' => $item->avg_price,
-                'unit_pack' => $item->unit_pack,
-                'unit_of_measure' => $item->unit_of_measure,
-                'group_code' => $item->group_code,
-                'type_code' => $item->type_code,
-                'price_level' => $item->price_level,
-                'status' => $item->status,
-                'is_active' => $item->status,
-                'image_url' => $item->image_url,
-                'created_by' => $item->created_by,
-                'created_by_name' => $item->createdBy?->name,
-                'created_at' => $item->created_at,
-                'updated_at' => $item->updated_at,
-            ];
-        });
+        $page = $query->paginate($filters['per_page'] ?? 12);
+        $stock = $this->inventory->sellableQuantities($page->getCollection()->pluck('id')->all());
 
         return response()->json([
             'success' => true,
-            'data' => $transformedItems
+            'data' => $page->getCollection()->map(fn (Item $i) => ItemPresenter::shop($i, (int) ($stock[$i->id] ?? 0), $i->rating !== null ? (float) $i->rating : null, (int) $i->review_count))->values(),
+            'meta' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'per_page' => $page->perPage(),
+                'total' => $page->total(),
+            ],
         ]);
     }
 
-    public function getCategories(Request $request)
+    public function getCategories()
     {
-        $categories = Category::whereNull('deleted_at')->get();
+        $categories = Category::withCount(['items' => fn ($q) => $q->active()])->orderBy('name')->get(['id', 'name', 'description', 'image_url']);
 
-        // Add item count for each category
-        $categories->map(function ($category) {
-            $category->items_count = Item::where('category_id', $category->id)
-                ->whereNull('deleted_at')
-                ->count();
-            return $category;
-        });
+        return response()->json(['success' => true, 'data' => $categories]);
+    }
 
-        return response()->json([
-            'success' => true,
-            'data' => $categories
-        ]);
+    public function getBrands()
+    {
+        $brands = Brand::withCount(['items' => fn ($q) => $q->active()])->orderBy('name')->get(['id', 'name', 'image_url', 'category_id']);
+
+        return response()->json(['success' => true, 'data' => $brands]);
     }
 
     public function getItemDetails($id)
     {
-        $item = Item::with(['category', 'brand', 'supplier', 'subCategory'])
-            ->where('status', true)
-            ->whereNull('deleted_at')
+        $item = Item::active()
+            ->with(['category:id,name', 'brand:id,name', 'subCategory:id,name'])
+            ->withAvg('approvedReviews as rating', 'rating')
+            ->withCount('approvedReviews as review_count')
             ->findOrFail($id);
 
+        $available = $this->inventory->availableToPromise($item->id);
+        $nearest = $item->sellableBatches()->whereNotNull('expiry_date')->min('expiry_date');
+
+        return response()->json(ItemPresenter::shop($item, $available, $item->rating !== null ? (float) $item->rating : null, (int) $item->review_count) + [
+            'best_before' => $nearest ? substr((string) $nearest, 0, 10) : null,
+        ]);
+    }
+
+    public function getItemReviews($id)
+    {
+        Item::active()->findOrFail($id);
+        $reviews = Review::with('user:id,name')->where('item_id', $id)->where('is_approved', true)->latest()->paginate(10);
+
         return response()->json([
-            'id' => $item->id,
-            'item_code' => $item->item_code,
-            'item_name' => $item->item_name,
-            'description' => $item->description,
-            'serial_number' => $item->serial_number,
-            'batch_number' => $item->batch_number,
-            'barcode' => $item->barcode,
-            'supplier_id' => $item->supplier_id,
-            'supplier_name' => $item->supplier ? $item->supplier->fname . ' ' . $item->supplier->lname : null,
-            'brand_id' => $item->brand_id,
-            'brand_name' => $item->brand?->name,
-            'category_id' => $item->category_id,
-            'category_name' => $item->category?->name,
-            'sub_category_id' => $item->sub_category_id,
-            'sub_category_name' => $item->subCategory?->name,
-            'cost_price' => $item->cost_price,
-            'list_price' => $item->list_price,
-            'avg_price' => $item->avg_price,
-            'unit_pack' => $item->unit_pack,
-            'unit_of_measure' => $item->unit_of_measure,
-            'group_code' => $item->group_code,
-            'type_code' => $item->type_code,
-            'price_level' => $item->price_level,
-            'status' => $item->status,
-            'is_active' => $item->status,
-            'image_url' => $item->image_url,
-            'created_by' => $item->created_by,
-            'created_by_name' => $item->createdBy?->name,
-            'created_at' => $item->created_at,
-            'updated_at' => $item->updated_at,
+            'success' => true,
+            'data' => $reviews->getCollection()->map(fn ($r) => [
+                'id' => $r->id,
+                'rating' => $r->rating,
+                'title' => $r->title,
+                'comment' => $r->comment,
+                'author' => $r->user ? explode(' ', $r->user->name)[0] : 'Customer',
+                'created_at' => $r->created_at,
+            ]),
+            'meta' => ['current_page' => $reviews->currentPage(), 'last_page' => $reviews->lastPage(), 'total' => $reviews->total()],
+        ]);
+    }
+
+    /** Re-price and stock-check a client-side cart. */
+    public function validateCart(Request $request, OrderService $orders)
+    {
+        $data = $request->validate([
+            'items' => 'required|array|min:1|max:50',
+            'items.*.item_id' => 'required|integer',
+            'items.*.quantity' => 'required|integer|min:1|max:1000',
+        ]);
+        $quote = $orders->quote($data['items']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'lines' => array_map(fn ($l) => collect($l)->except('item')->all(), $quote['lines']),
+                'problems' => $quote['problems'],
+                'subtotal' => $quote['subtotal'],
+                'shipping_fee' => $quote['shipping_fee'],
+                'total' => $quote['total'],
+                'currency' => config('beautyflow.currency'),
+                'free_shipping_threshold' => config('beautyflow.free_shipping_threshold'),
+            ],
         ]);
     }
 }
