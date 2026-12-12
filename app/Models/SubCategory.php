@@ -2,14 +2,15 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 class SubCategory extends Model
 {
     //
-    use SoftDeletes, HasFactory;
+    use HasFactory, SoftDeletes;
+
     protected $table = 'sub_categories';
 
     protected $fillable = [
@@ -19,7 +20,11 @@ class SubCategory extends Model
         'image_url',
         'created_by',
         'updated_by',
-        'deleted_by'
+        'deleted_by',
+    ];
+
+    protected $casts = [
+        'category_id' => 'integer',
     ];
 
     public function createdBy()
@@ -40,5 +45,10 @@ class SubCategory extends Model
     public function category()
     {
         return $this->belongsTo(Category::class, 'category_id');
+    }
+
+    public function items()
+    {
+        return $this->hasMany(Item::class, 'sub_category_id');
     }
 }

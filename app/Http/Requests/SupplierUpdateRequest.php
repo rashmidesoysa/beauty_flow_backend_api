@@ -25,15 +25,18 @@ class SupplierUpdateRequest extends FormRequest
         return [
             'fname' => 'required|string|max:100',
             'lname' => 'required|string|max:100',
-            'email' => 'required|email|unique:supplier,email,' . $this->id,
-            'phone' => 'required|unique:supplier,phone,' . $this->id,
+            'email' => 'required|email|unique:supplier,email,'.$this->route('id'),
+            'phone' => ['required', 'string', 'regex:/^\+?[0-9 ]{9,15}$/', 'unique:supplier,phone,'.$this->route('id')],
             'address' => 'nullable|string|max:255',
             'city' => 'nullable|string|max:100',
             'Taxcode' => 'nullable|string|max:20',
-            'curentBalance' => 'nullable|numeric',
+            'currentBalance' => 'nullable|numeric|min:0',
+            'lead_time_days' => 'nullable|integer|min:0|max:365',
+            'payment_terms' => 'nullable|string|max:100',
             'remarks' => 'nullable|string|max:255',
         ];
     }
+
     public function messages(): array
     {
         return [
@@ -50,7 +53,7 @@ class SupplierUpdateRequest extends FormRequest
             'address.string' => 'Address must be a string.',
             'city.string' => 'City must be a string.',
             'Taxcode.string' => 'Tax code must be a string.',
-            'curentBalance.numeric' => 'Current balance must be a number.',
+            'currentBalance.numeric' => 'Current balance must be a number.',
         ];
     }
 }

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 class Brand extends Model
 {
     //
-    use SoftDeletes, HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $table = 'brands';
 
@@ -21,7 +21,12 @@ class Brand extends Model
         'image_url',
         'created_by',
         'updated_by',
-        'deleted_by'
+        'deleted_by',
+    ];
+
+    protected $casts = [
+        'category_id' => 'integer',
+        'sub_category_id' => 'integer',
     ];
 
     public function createdBy()
@@ -33,7 +38,6 @@ class Brand extends Model
     {
         return $this->belongsTo(User::class, 'updated_by');
     }
-
 
     public function deletedBy()
     {
@@ -48,5 +52,10 @@ class Brand extends Model
     public function subCategory()
     {
         return $this->belongsTo(SubCategory::class, 'sub_category_id');
+    }
+
+    public function items()
+    {
+        return $this->hasMany(Item::class, 'brand_id');
     }
 }

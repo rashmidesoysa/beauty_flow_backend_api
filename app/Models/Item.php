@@ -2,18 +2,18 @@
 
 namespace App\Models;
 
+use Database\Factories\ItemFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Item extends Model
 {
-    use SoftDeletes, HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $table = 'items';
 
-    /** @use HasFactory<\Database\Factories\ItemFactory> */
-
+    /** @use HasFactory<ItemFactory> */
     protected $fillable = [
         'item_code',
         'item_name',
@@ -35,14 +35,64 @@ class Item extends Model
         'price_level',
         'status',
         'image_url',
+        'stock_qty',
+        'reorder_level',
+        'track_expiry',
         'created_by',
         'updated_by',
-        'deleted_by'
+        'deleted_by',
     ];
 
     protected $casts = [
+        'supplier_id' => 'integer',
+        'brand_id' => 'integer',
+        'category_id' => 'integer',
+        'sub_category_id' => 'integer',
+        'created_by' => 'integer',
         'status' => 'boolean',
+        'track_expiry' => 'boolean',
+        'stock_qty' => 'integer',
+        'reorder_level' => 'integer',
+        'cost_price' => 'decimal:2',
+        'list_price' => 'decimal:2',
+        'avg_price' => 'decimal:2',
     ];
+
+    public function batches()
+    {
+        return $this->hasMany(StockBatch::class);
+    }
+
+    public function movements()
+    {
+        return $this->hasMany(StockMovement::class);
+    }
+
+    public function reviews()
+    {
+        return $this->hasMany(Review::class);
+    }
+
+    public function approvedReviews()
+    {
+        return $this->hasMany(Review::class)->where('is_approved', true);
+    }
+
+    public function scopeActive($query)
+    {
+        return $query->where('status', true);
+    }
+
+    /** Batches that can be sold today (in stock and not expired). */
+    public function sellableBatches()
+    {
+        return $this->hasMany(StockBatch::class)->sellable();
+    }
+
+    public function isLowStock(): bool
+    {
+        return $this->stock_qty <= $this->reorder_level;
+    }
 
     public function supplier()
     {

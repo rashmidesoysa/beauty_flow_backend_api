@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -30,6 +31,7 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
+            'user_type' => User::TYPE_CUSTOMER,
         ];
     }
 
@@ -41,5 +43,19 @@ class UserFactory extends Factory
         return $this->state(fn (array $attributes) => [
             'email_verified_at' => null,
         ]);
+    }
+
+    public function admin(): static
+    {
+        return $this->state(fn () => ['user_type' => User::TYPE_ADMIN]);
+    }
+
+    /** A customer user together with its customer profile row. */
+    public function customer(): static
+    {
+        return $this->state(fn () => ['user_type' => User::TYPE_CUSTOMER])
+            ->afterCreating(function (User $user) {
+                Customer::factory()->create(['user_id' => $user->id, 'email' => $user->email]);
+            });
     }
 }

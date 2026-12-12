@@ -2,8 +2,8 @@
 
 namespace App\Http\Requests;
 
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
 
 class ItemUpdateRequest extends FormRequest
@@ -18,13 +18,13 @@ class ItemUpdateRequest extends FormRequest
         return [
             'item_name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'serial_number' => 'nullable|string|max:100' . $this->route('id'),
+            'serial_number' => 'nullable|string|max:100',
             'batch_number' => 'nullable|string|max:100',
-            'barcode' => 'nullable|string|max:100' . $this->route('id'),
-            'supplier_id' => 'nullable|exists:supplier,id',
-            'brand_id' => 'nullable|exists:brands,id',
-            'category_id' => 'required|exists:categories,id',
-            'sub_category_id' => 'nullable|exists:sub_categories,id',
+            'barcode' => 'nullable|string|max:100',
+            'supplier_id' => 'nullable|integer|exists:supplier,id,deleted_at,NULL',
+            'brand_id' => 'nullable|integer|exists:brands,id,deleted_at,NULL',
+            'category_id' => 'required|integer|exists:categories,id,deleted_at,NULL',
+            'sub_category_id' => 'nullable|integer|exists:sub_categories,id,deleted_at,NULL',
             'cost_price' => 'nullable|numeric|min:0',
             'list_price' => 'nullable|numeric|min:0',
             'avg_price' => 'nullable|numeric|min:0',
@@ -33,7 +33,10 @@ class ItemUpdateRequest extends FormRequest
             'group_code' => 'nullable|string|max:50',
             'type_code' => 'nullable|string|max:50',
             'price_level' => 'nullable|string|max:50',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
+            'remove_image' => 'nullable|boolean',
+            'reorder_level' => 'nullable|integer|min:0|max:100000',
+            'track_expiry' => 'nullable|boolean',
         ];
     }
 
@@ -43,7 +46,7 @@ class ItemUpdateRequest extends FormRequest
             response()->json([
                 'success' => false,
                 'message' => 'Validation Error',
-                'errors' => $validator->errors()
+                'errors' => $validator->errors(),
             ], 422)
         );
     }

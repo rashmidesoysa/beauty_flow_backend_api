@@ -23,7 +23,7 @@ class SupplierStatusUpdateRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'status' => 'required|in:active,inactive'
+            'status' => 'required|in:active,inactive',
         ];
     }
 }

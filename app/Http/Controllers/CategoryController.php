@@ -2,143 +2,76 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\BusinessRuleException;
+use App\Http\Concerns\HandlesImageUpload;
 use App\Http\Requests\CategoryRequest;
 use App\Http\Requests\CategoryUpdateRequest;
 use App\Models\Category;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class CategoryController extends Controller
 {
+    use HandlesImageUpload;
+
     public function index()
     {
-        $categories = Category::with('createdBy')->get();
+        $categories = Category::with('createdBy:id,name')->withCount('items')->orderBy('name')->get()->map(fn ($c) => [
+            'id' => $c->id,
+            'name' => $c->name,
+            'description' => $c->description,
+            'image_url' => $c->image_url,
+            'items_count' => $c->items_count,
+            'created_by' => $c->created_by,
+            'created_by_name' => $c->createdBy?->name,
+            'created_at' => $c->created_at,
+            'updated_at' => $c->updated_at,
+        ]);
 
-        $categories = $categories->map(function ($category) {
-            return [
-                'id' => $category->id,
-                'name' => $category->name,
-                'description' => $category->description,
-                'image_url' => $category->image_url,
-                'created_by' => $category->created_by,
-                'created_by_name' => $category->createdBy ? $category->createdBy->name : null,
-                'created_at' => $category->created_at,
-                'updated_at' => $category->updated_at,
-            ];
-        });
-
-        return response()->json(['data' => $categories]);
+        return response()->json(['success' => true, 'data' => $categories]);
     }
 
     public function store(CategoryRequest $request)
     {
-        try {
-            DB::beginTransaction();
+        $category = Category::create([
+            'name' => $request->name,
+            'description' => $request->description,
+            'image_url' => $this->resolveImage($request, 'CategoryImages'),
+            'created_by' => $request->user()->id,
+        ]);
 
-            $imagePath = null;
-
-            if ($request->hasFile('image')) {
-                // create folder automatically if not exists
-                $imagePath = $request->file('image')->store('CategoryImages', 'public');
-            }
-
-            $category = Category::create([
-                'name' => $request->name,
-                'description' => $request->description,
-                'image_url' => $imagePath,
-                'created_by' => auth()->id(),
-            ]);
-
-            DB::commit();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Category created successfully',
-                'data' => $category
-            ], 201);
-        } catch (\Throwable $th) {
-            DB::rollBack();
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to create category',
-                'error' => $th->getMessage()
-            ], 500);
-        }
+        return response()->json(['success' => true, 'message' => 'Category created successfully', 'data' => $category], 201);
     }
 
     public function show($id)
     {
-        $category = Category::findOrFail($id);
-        return response()->json($category);
+        return response()->json(Category::findOrFail($id));
     }
 
     public function update(CategoryUpdateRequest $request, $id)
     {
+        $category = Category::findOrFail($id);
+        $category->update([
+            'name' => $request->input('name', $category->name),
+            'description' => $request->has('description') ? $request->description : $category->description,
+            'image_url' => $this->resolveImage($request, 'CategoryImages', $category->image_url),
+            'updated_by' => $request->user()->id,
+        ]);
 
-        try {
-            DB::beginTransaction();
-
-            $category = Category::findOrFail($id);
-
-            $imagePath = $category->image_url;
-
-            if ($request->hasFile('image')) {
-                // create folder automatically if not exists
-                $imagePath = $request->file('image')->store('CategoryImages', 'public');
-            } else {
-                $imagePath = null;
-            }
-
-            $category->update([
-                'name' => $request->name,
-                'description' => $request->description,
-                'image_url' => $imagePath,
-                'updated_by' => auth()->id(),
-            ]);
-
-            DB::commit();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Category updated successfully',
-                'data' => $category
-            ]);
-        } catch (\Throwable $th) {
-            DB::rollBack();
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to update category',
-                'error' => $th->getMessage()
-            ], 500);
-        }
+        return response()->json(['success' => true, 'message' => 'Category updated successfully', 'data' => $category]);
     }
 
     public function destroy($id)
     {
-        try {
-            DB::beginTransaction();
-
-            $category = Category::findOrFail($id);
-            $category->delete();
-            $category->update(['deleted_by' => auth()->id()]);
-            DB::commit();
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Category deleted successfully'
-            ]);
-        } catch (\Throwable $th) {
-            DB::rollBack();
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to delete category',
-                'error' => $th->getMessage()
-            ], 500);
+        $category = Category::withCount(['items', 'subCategories'])->findOrFail($id);
+        if ($category->items_count > 0 || $category->sub_categories_count > 0) {
+            throw new BusinessRuleException('This category still has products or sub-categories. Move or delete them first.', 409);
         }
-    }
 
-    public function restore($id)
-    {
-        // Code to restore a soft-deleted category
+        DB::transaction(function () use ($category) {
+            $category->update(['deleted_by' => auth()->id()]);
+            $category->delete();
+        });
+
+        return response()->json(['success' => true, 'message' => 'Category deleted successfully']);
     }
 }
