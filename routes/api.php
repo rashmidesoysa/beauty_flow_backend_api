@@ -20,6 +20,7 @@ use App\Http\Controllers\SubCategoryController;
 use App\Http\Controllers\SupplierController;
 use Illuminate\Support\Facades\Route;
 
+//test
 /*
 |--------------------------------------------------------------------------
 | Admin portal  (/api/admin/*)  — Sanctum token + role A
