@@ -25,17 +25,18 @@ class SupplierUpdateRequest extends FormRequest
         return [
             'fname' => 'required|string|max:100',
             'lname' => 'required|string|max:100',
-            'email' => 'required|email|unique:users,email',
-            'phone' => 'required|unique:_tblm__customer,phone',
-            'password' => 'required|min:6|confirmed',
+            'email' => 'required|email|unique:supplier,email,'.$this->route('id'),
+            'phone' => ['required', 'string', 'regex:/^\+?[0-9 ]{9,15}$/', 'unique:supplier,phone,'.$this->route('id')],
             'address' => 'nullable|string|max:255',
             'city' => 'nullable|string|max:100',
-            'taxcode' => 'nullable|string|max:20',
-            'curentBalance' => 'nullable|numeric',
+            'Taxcode' => 'nullable|string|max:20',
+            'currentBalance' => 'nullable|numeric|min:0',
+            'lead_time_days' => 'nullable|integer|min:0|max:365',
+            'payment_terms' => 'nullable|string|max:100',
             'remarks' => 'nullable|string|max:255',
         ];
-
     }
+
     public function messages(): array
     {
         return [
@@ -51,10 +52,8 @@ class SupplierUpdateRequest extends FormRequest
             'password.confirmed' => 'Password confirmation does not match.',
             'address.string' => 'Address must be a string.',
             'city.string' => 'City must be a string.',
-            'postal_code.string' => 'Postal code must be a string.',
-            'remarks.string' => 'Remarks must be a string.',
-            'taxcode.string' => 'Tax code must be a string.',
-            'curentBalance.numeric' => 'Current balance must be a number.',
+            'Taxcode.string' => 'Tax code must be a string.',
+            'currentBalance.numeric' => 'Current balance must be a number.',
         ];
-}
+    }
 }

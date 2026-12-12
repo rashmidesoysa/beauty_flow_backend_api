@@ -3,9 +3,10 @@
 namespace App\Http\Requests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Contracts\Validation\Validator;
+use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Validation\Rules\Password;
 
 class CustomerRegisterRequest extends FormRequest
 {
@@ -27,15 +28,14 @@ class CustomerRegisterRequest extends FormRequest
         return [
             'fname' => 'required|string|max:100',
             'lname' => 'required|string|max:100',
-            'email' => 'required|email|unique:users,email',
-            'phone' => 'required|unique:_tblm__customer,phone',
-            'password' => 'required|min:6|confirmed',
+            'email' => 'required|email:rfc|max:150|unique:users,email',
+            'phone' => ['required', 'string', 'regex:/^\+?[0-9 ]{9,15}$/', 'unique:_tblm__customer,phone'],
+            'password' => ['required', 'confirmed', Password::defaults()],
             'address' => 'nullable|string|max:255',
             'city' => 'nullable|string|max:100',
             'postal_code' => 'nullable|string|max:20',
             'remarks' => 'nullable|string|max:255',
         ];
-
     }
 
     public function messages(): array
@@ -49,7 +49,7 @@ class CustomerRegisterRequest extends FormRequest
             'phone.required' => 'Phone number is required.',
             'phone.unique' => 'Phone number already exists.',
             'password.required' => 'Password is required.',
-            'password.min' => 'Password must be at least 6 characters.',
+            'phone.regex' => 'Enter a valid phone number.',
             'password.confirmed' => 'Password confirmation does not match.',
             'address.string' => 'Address must be a string.',
             'city.string' => 'City must be a string.',
@@ -58,13 +58,13 @@ class CustomerRegisterRequest extends FormRequest
         ];
     }
 
-     protected function failedValidation(Validator $validator)
+    protected function failedValidation(Validator $validator)
     {
         throw new HttpResponseException(
             response()->json([
                 'success' => false,
                 'message' => 'Validation Error',
-                'errors' => $validator->errors()
+                'errors' => $validator->errors(),
             ], 422)
         );
     }

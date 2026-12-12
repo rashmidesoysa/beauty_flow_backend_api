@@ -1,58 +1,75 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Beauty Flow — Backend API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Laravel 13 REST API for **Beauty Flow: Business Process Automation for a Cosmetic Shop with Inventory Management**.
+It serves the React customer portal and admin dashboard, and automates the back-office processes:
+batch/expiry-tracked inventory, GRNs, COD order processing, notifications, reports and supplier performance.
 
-## About Laravel
+## Stack
+| Concern | Choice |
+|---|---|
+| Framework | Laravel 13 (PHP 8.3) |
+| Database | Microsoft SQL Server (pdo_sqlsrv) |
+| Auth | Laravel Sanctum bearer tokens, role middleware (`role:A` admin / `role:C` customer) |
+| Mail | SMTP via Laravel Notifications (queued) |
+| Jobs / schedule | Database queue + Laravel scheduler |
+| Tests | Pest 4 (PHPUnit), run against a dedicated `*_TEST` SQL Server database |
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
-
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
-
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
+## Setup
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+composer install
+cp .env.example .env          # fill DB_*, MAIL_*, ADMIN_*
+php artisan key:generate
+php artisan migrate
+php artisan storage:link
+php artisan beautyflow:create-admin           # first administrator (or set ADMIN_* and run db:seed)
+php artisan db:seed --class=DemoDataSeeder    # optional demo catalogue, stock and an order
+php artisan serve
+```
+Background processes (production: Supervisor/systemd + cron; Windows: Task Scheduler):
+```bash
+php artisan queue:work --tries=3      # sends e-mails / in-app notifications
+php artisan schedule:work             # or cron: * * * * * php artisan schedule:run
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+## Automated business processes
+| Trigger | Automation |
+|---|---|
+| GRN posted | Accepted qty becomes an expiry-dated **batch**, stock and weighted-average cost update, supplier balance increases, stock alerts re-evaluated |
+| Order placed (COD) | Server re-prices cart, checks *available-to-promise* (sellable − pending reservations), creates order + payment + history, e-mails customer, notifies admins |
+| Order confirmed | Stock deducted **First-Expiry-First-Out**, never from expired batches; cost of goods captured; low-stock alert in real time |
+| Order cancelled / returned | Stock returned to the exact batches it came from (returns optionally without restock); payment status updated |
+| Delivered | COD payment marked paid |
+| Every status change | Timestamped history row + e-mail to the customer |
+| Daily 06:00 `inventory:check` | Expired batches written off, low/out-of-stock + 30-day near-expiry alerts (de-duplicated, auto-resolved) e-mailed to admins |
+| Weekly `inventory:reconcile --fix` | Cached stock vs. batches vs. movement ledger reconciled and corrected |
 
-## Contributing
+## Configuration (env)
+`BF_EXPIRY_ALERT_DAYS`, `BF_DEFAULT_REORDER_LEVEL`, `BF_SHIPPING_FEE`, `BF_FREE_SHIPPING_THRESHOLD`, `BF_MAX_QTY_PER_LINE`,
+`BF_ALERT_EMAILS`, `BF_CURRENCY`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`, `SANCTUM_TOKEN_EXPIRATION` — see `.env.example`.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## Security
+- Role-based access on every route group; admin self-registration removed (admins create admins).
+- Login/registration rate limited (5/min per e-mail+IP, 10/min per IP); checkout 10/min; API 120/min.
+- Uniform JSON errors (`{success:false, message, errors?}`), no stack traces or SQL in responses when `APP_DEBUG=false`.
+- Password policy (8+ chars, letters+numbers; mixed case + breached-password check in production), bcrypt hashing.
+- Token expiry, deactivated customers' tokens revoked, signed e-mail verification links.
+- Security headers (nosniff, frame deny, referrer policy, HSTS on HTTPS); CSV exports neutralise formula injection.
+- Public catalogue never exposes cost price or supplier data.
 
-## Code of Conduct
+## Tests
+```bash
+# one-time: CREATE DATABASE BEAUTYFLOW_TEST  (tests refuse to run on a non *_TEST database)
+php artisan test
+```
+102 tests / 467 assertions: unit (order state machine, inventory, alerts, reports), feature (auth & RBAC, catalogue,
+shop, GRN & inventory, order processing, wishlist/reviews/reports) and a full end-to-end business-flow integration test.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## API overview
+- `POST /api/admin/login` · `/api/admin/*` (dashboard, notifications, suppliers, categories, sub-categories, brands, items,
+  inventory, grns, orders, customers, reviews, wishlists, reports + CSV exports)
+- `GET /api/shop/items|categories|brands|item/{id}|item/{id}/reviews`, `POST /api/shop/cart/validate`
+- `POST /api/customer/register|login`, `/api/customer/*` (profile, change-password, orders, cancel, wishlist, reviews)
 
-## Security Vulnerabilities
+Run `php artisan route:list --path=api` for the full list (88 routes).
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Architecture, sequence, state, data-model and component diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
